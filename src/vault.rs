@@ -4,6 +4,7 @@
 //!
 //! A credential holds at most 2,560 bytes and a Google cookie is close to that, so a
 //! secret is split over numbered entries: `name`, `name #2`, `name #3`, …
+//! Android encrypts each record with Android Keystore before writing it.
 //! Linux without a Secret Service running, a Keychain or a Credential Manager that
 //! refuses, and other systems keep the secret in a file only this user can read, in
 //! the data folder.
@@ -111,12 +112,12 @@ mod file {
     /// What the file holds. Its mode keeps other users out where files have one; on
     /// Windows they don't, so there it's encrypted to the signed-in Windows user, as the
     /// Credential Manager's entries are: another account or another PC can't read it.
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "android")))]
     fn seal(secret: &[u8]) -> anyhow::Result<Vec<u8>> {
         Ok(secret.to_vec())
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "android")))]
     fn unseal(sealed: Vec<u8>) -> anyhow::Result<Vec<u8>> {
         Ok(sealed)
     }
@@ -161,8 +162,55 @@ mod file {
         dir.join(format!("{safe}.secret"))
     }
 
+    #[cfg(target_os = "android")]
+    const FORMAT: &[u8] = b"AERI-KS\x01";
+
+    #[cfg(target_os = "android")]
+    fn protect(path: &Path, data: &[u8], encrypt: bool) -> anyhow::Result<Vec<u8>> {
+        let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| anyhow::anyhow!("Invalid record name"))?;
+        if encrypt {
+            let body = crate::android::protect_record(name, data, true)?;
+            Ok([FORMAT, body.as_slice()].concat())
+        } else {
+            let body = data.strip_prefix(FORMAT).ok_or_else(|| anyhow::anyhow!("Unsealed record"))?;
+            crate::android::protect_record(name, body, false)
+        }
+    }
+
+    // Run before opening any accounts. Once complete, never interpret a damaged
+    // ciphertext as an old plaintext record, even if its header was lost.
+    #[cfg(target_os = "android")]
+    pub(super) fn migrate(dir: &Path) -> anyhow::Result<()> {
+        let marker = dir.join(".keystore-v1");
+        if marker.try_exists()? { return Ok(()); }
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() { continue; }
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            if name.ends_with(".secret.tmp") {
+                std::fs::remove_file(path)?;
+                continue;
+            }
+            let Some(stem) = name.strip_suffix(".secret") else { continue };
+            if self::path(stem, dir) != path { continue; }
+            let data = std::fs::read(&path)?;
+            if data.starts_with(FORMAT) {
+                protect(&path, &data, false)?;
+            } else {
+                set(stem, dir, &data)?;
+            }
+        }
+        std::fs::File::create(marker)?.sync_all()?;
+        Ok(())
+    }
+
     pub fn get(key: &str, dir: &Path) -> anyhow::Result<Option<Vec<u8>>> {
-        match std::fs::read(path(key, dir)) {
+        let path = path(key, dir);
+        match std::fs::read(&path) {
+            #[cfg(target_os = "android")]
+            Ok(b) => Ok(Some(protect(&path, &b, false)?)),
+            #[cfg(not(target_os = "android"))]
             Ok(b) => Ok(Some(unseal(b)?)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
@@ -171,11 +219,14 @@ mod file {
 
     pub fn set(key: &str, dir: &Path, secret: &[u8]) -> anyhow::Result<()> {
         use std::io::Write;
+        let path = path(key, dir);
+        #[cfg(target_os = "android")]
+        let sealed = protect(&path, secret, true)?;
+        #[cfg(not(target_os = "android"))]
         let sealed = seal(secret)?;
         // Beside it and renamed over it: the sign-in is saved again with every cookie
         // Google sends, and a crash in the middle of writing it in place left an empty
         // or half file, which loads as signed out.
-        let path = path(key, dir);
         let tmp = path.with_extension("secret.tmp");
         let _one = one_at_a_time();
         let mut options = std::fs::OpenOptions::new();
@@ -272,6 +323,11 @@ mod either {
 }
 
 use either as backend;
+
+#[cfg(target_os = "android")]
+pub fn migrate_android(dir: &Path) -> anyhow::Result<()> {
+    file::migrate(dir)
+}
 
 /// The secret saved under `name`, if any.
 pub fn get(name: &str, data_dir: &Path) -> Option<Vec<u8>> {

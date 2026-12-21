@@ -8,17 +8,30 @@ import android.os.*;
 import android.provider.OpenableColumns;
 import android.system.Os;
 import android.view.*;
-import android.webkit.*;
+import java.util.concurrent.atomic.AtomicReference;
 import android.widget.*;
 import java.io.*;
 import java.util.concurrent.*;
 import org.json.*;
 
 public final class AeriActivity extends NativeActivity {
-    private final Object serial = new Object();
-    private volatile ArrayBlockingQueue<String> pending;
-    private Dialog browser;
+    private final AtomicReference<ArrayBlockingQueue<String>> pending = new AtomicReference<>();
+    private int webRequest = 100;
+    private ArrayBlockingQueue<String> webOwner;
     private final ExecutorService copies = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean vaultWarning = new java.util.concurrent.atomic.AtomicBoolean();
+
+    // Called synchronously by the native vault, never by an external activity.
+    public byte[] protectRecord(String name, byte[] data, boolean encrypt) {
+        try {
+            return AndroidVault.transform(name, data, encrypt);
+        } catch (java.security.GeneralSecurityException | IOException | RuntimeException e) {
+            if (vaultWarning.compareAndSet(false, true)) {
+                runOnUiThread(() -> Toast.makeText(this, R.string.vault_failed, Toast.LENGTH_LONG).show());
+            }
+            return null;
+        }
+    }
 
     @Override public void onCreate(Bundle state) {
         try {
@@ -69,29 +82,44 @@ public final class AeriActivity extends NativeActivity {
                 });
                 return "";
             case "signout":
-                runOnUiThread(() -> CookieManager.getInstance().removeAllCookies(null));
+                runOnUiThread(() -> startActivity(WebActivity.intent(this, op)));
                 return "";
             case "media":
                 runOnUiThread(() -> PlayerService.update(this, value));
                 return "";
         }
-        synchronized (serial) {
-            ArrayBlockingQueue<String> queue = new ArrayBlockingQueue<>(1);
-            pending = queue;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) { queue.offer(""); return; }
-                try {
-                    if (op.equals("youtube") || op.equals("spotify") || op.equals("lyrics"))
-                        webDialog(op, queue);
-                    else files(op, new JSONObject(value), queue);
-                } catch (Exception e) {
-                    queue.offer("");
-                    Toast.makeText(this, e.toString(), Toast.LENGTH_LONG).show();
+        // Never block the main looper or a second caller behind an open window.
+        if (Looper.myLooper() == Looper.getMainLooper()) return "";
+        ArrayBlockingQueue<String> queue = new ArrayBlockingQueue<>(1);
+        if (!pending.compareAndSet(null, queue)) return "";
+        boolean web = op.equals("youtube") || op.equals("spotify") || op.equals("lyrics");
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || pending.get() != queue) {
+                queue.offer("");
+                return;
+            }
+            try {
+                if (web) {
+                    webRequest = webRequest == 65535 ? 100 : webRequest + 1;
+                    webOwner = queue;
+                    startActivityForResult(WebActivity.intent(this, op), webRequest);
+                } else {
+                    files(op, new JSONObject(value), queue);
                 }
-            });
-            try { return queue.take(); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return ""; }
-            finally { pending = null; }
+            } catch (Exception e) {
+                queue.offer("");
+                Toast.makeText(this, R.string.open_failed, Toast.LENGTH_LONG).show();
+            }
+        });
+        try {
+            if (!web) return queue.take();
+            String result = queue.poll(WebActivity.MAX_SECONDS + 10, TimeUnit.SECONDS);
+            return result == null ? "" : result;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
+        } finally {
+            pending.compareAndSet(queue, null);
         }
     }
 
@@ -115,8 +143,15 @@ public final class AeriActivity extends NativeActivity {
 
     @Override protected void onActivityResult(int request, int code, Intent intent) {
         super.onActivityResult(request, code, intent);
-        ArrayBlockingQueue<String> queue = pending;
-        if (request != 42 || queue == null) return;
+        ArrayBlockingQueue<String> queue = pending.get();
+        if (queue == null) return;
+        if (request == webRequest && webOwner == queue) {
+            webOwner = null;
+            String result = code == RESULT_OK && intent != null ? intent.getStringExtra("result") : null;
+            queue.offer(result == null ? "" : result);
+            return;
+        }
+        if (request != 42 || webOwner == queue) return;
         if (code != RESULT_OK || intent == null) { queue.offer(""); return; }
         copies.execute(() -> {
             JSONArray paths = new JSONArray();
@@ -146,59 +181,9 @@ public final class AeriActivity extends NativeActivity {
         });
     }
 
-    private void webDialog(String op, ArrayBlockingQueue<String> queue) {
-        boolean google = op.equals("youtube"), lyrics = op.equals("lyrics");
-        String home = google ? "https://music.youtube.com/" : "https://open.spotify.com/";
-        String challenge = "https://lyrics.api.dacubeking.com/challenge";
-        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
-        browser = dialog;
-        WebView view = new WebView(this);
-        view.getSettings().setJavaScriptEnabled(true);
-        view.getSettings().setDomStorageEnabled(true);
-        view.getSettings().setAllowFileAccess(false);
-        view.getSettings().setAllowContentAccess(false);
-        view.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                return !"https".equals(req.getUrl().getScheme());
-            }
-            @Override public void onPageFinished(WebView v, String url) {
-                if (lyrics && challenge.equals(url)) {
-                    v.evaluateJavascript("window.addEventListener('message',e=>{if(e.origin===location.origin && e.data && e.data.type==='turnstile-token')window.aeriToken=e.data.token})", null);
-                    v.postDelayed(new Runnable() {
-                        public void run() {
-                            if (!dialog.isShowing() || !challenge.equals(v.getUrl())) return;
-                            v.evaluateJavascript("window.aeriToken || null", value -> {
-                                if (value == null || value.equals("null")) { v.postDelayed(this, 500); return; }
-                                try { queue.offer(new JSONArray("[" + value + "]").getString(0)); }
-                                catch (JSONException ignored) {}
-                                dialog.dismiss();
-                            });
-                        }
-                    }, 500);
-                } else if (!lyrics && url.startsWith(home)) {
-                    String cookies = CookieManager.getInstance().getCookie(home);
-                    if (cookies == null) return;
-                    for (String part : cookies.split(";")) {
-                        if (part.trim().startsWith(google ? "SAPISID=" : "sp_dc=")) {
-                            queue.offer(google ? cookies : part.trim().substring(6));
-                            dialog.dismiss();
-                            return;
-                        }
-                    }
-                }
-            }
-        });
-        dialog.setContentView(view);
-        dialog.setOnDismissListener(d -> { queue.offer(""); view.destroy(); browser = null; });
-        dialog.show();
-        view.loadUrl(lyrics ? challenge : google ?
-            "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F" :
-            "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F");
-    }
-
     @Override protected void onDestroy() {
-        if (browser != null) browser.dismiss();
-        if (pending != null) pending.offer("");
+        ArrayBlockingQueue<String> queue = pending.getAndSet(null);
+        if (queue != null) queue.offer("");
         copies.shutdownNow();
         stopService(new Intent(this, PlayerService.class));
         super.onDestroy();

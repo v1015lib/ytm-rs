@@ -7,7 +7,8 @@
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
     <application android:label="Aeri" android:icon="@drawable/icon" android:extractNativeLibs="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
-        android:allowBackup="false" android:usesCleartextTraffic="false">
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false">
         <activity android:name=".AeriActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
             android:windowSoftInputMode="adjustPan">
@@ -17,6 +18,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".WebActivity" android:exported="false" android:process=":web"
+            android:allowTaskReparenting="false" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
+            android:windowSoftInputMode="adjustResize"/>
         <service android:name=".PlayerService" android:exported="false" android:foregroundServiceType="mediaPlayback" android:stopWithTask="true"/>
     </application>
 </manifest>

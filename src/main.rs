@@ -103,6 +103,9 @@ use android::{login, tray, turnstile};
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
     *android::ACTIVITY.lock().unwrap() = Some(app.clone());
+    if let Err(error) = vault::migrate_android(&data_dir()) {
+        log::warn!("Credential migration incomplete: {error}");
+    }
     if let Err(e) = run(Some(app)) {
         log::error!("Aeri startup failed: {e}");
     }

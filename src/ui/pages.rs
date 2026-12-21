@@ -3057,7 +3057,13 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-account"), None, None, |ui| {
         if app.logged_in {
             let name = app.account_name.clone().unwrap_or_else(|| "YouTube Music".to_owned());
-            let desc = if cfg!(windows) { tr!("settings-signed-in-desc") } else { tr!("settings-signed-in-desc-system") };
+            let desc = if cfg!(target_os = "android") {
+                tr!("android-account-saved")
+            } else if cfg!(windows) {
+                tr!("settings-signed-in-desc")
+            } else {
+                tr!("settings-signed-in-desc-system")
+            };
             setting_row(ui, &name, Some(desc), |ui| {
                 sign_out = pill(ui, tr!("settings-sign-out"), Some(icon::LOG_OUT), false).clicked();
             });
@@ -3069,7 +3075,12 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
                 });
             }
         } else {
-            setting_row(ui, tr!("settings-not-signed-in"), Some(tr!("settings-not-signed-in-desc")), |ui| {
+            let desc = if cfg!(target_os = "android") {
+                tr!("android-account-access")
+            } else {
+                tr!("settings-not-signed-in-desc")
+            };
+            setting_row(ui, tr!("settings-not-signed-in"), Some(desc), |ui| {
                 if busy {
                     widgets::loader(ui);
                 } else {

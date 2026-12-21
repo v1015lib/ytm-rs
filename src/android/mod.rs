@@ -27,6 +27,24 @@ fn request(action: &str, value: &str) -> anyhow::Result<String> {
     })
 }
 
+pub fn protect_record(name: &str, data: &[u8], encrypt: bool) -> anyhow::Result<Vec<u8>> {
+    let app = ACTIVITY.lock().unwrap().clone().ok_or_else(|| anyhow::anyhow!("Activity closed"))?;
+    let context = ndk_context::android_context();
+    // SAFETY: android-activity owns the VM and activity for the lifetime of this call.
+    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) }?;
+    let mut env = vm.attach_current_thread()?;
+    env.with_local_frame(12, |env| {
+        // SAFETY: the app clone keeps the activity reference alive.
+        let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+        let name = env.new_string(name)?;
+        let bytes = env.byte_array_from_slice(data)?;
+        let result = env.call_method(&activity, "protectRecord", "(Ljava/lang/String;[BZ)[B",
+            &[JValue::Object(&name), JValue::Object(&bytes), JValue::Bool(encrypt.into())])?.l()?;
+        anyhow::ensure!(!result.is_null(), "Android Keystore operation failed");
+        Ok(env.convert_byte_array(jni::objects::JByteArray::from(result))?)
+    })
+}
+
 pub fn accent() -> Option<[egui::Color32; 2]> {
     let colors = request("accent", "").ok()?;
     let (dark, light) = colors.split_once(',')?;

@@ -1,0 +1,11 @@
+<resources>
+    <string name="untrusted_page">This link is outside the allowed sites. Close the window or try again.</string>
+    <string name="vault_failed">Android could not protect or read your saved session. Unlock your phone and restart Aeri.</string>
+    <string name="close">Close</string>
+    <string name="retry">Try again</string>
+    <string name="starting">Starting Android System WebView…</string>
+    <string name="open_failed">Could not open the window.</string>
+    <string name="timeout">The page took too long to load. Check your connection and try again.</string>
+    <string name="expired">The window timed out. Please try again.</string>
+    <string name="renderer_stopped">The sign-in window stopped responding. Update Android System WebView and try again.</string>
+</resources>

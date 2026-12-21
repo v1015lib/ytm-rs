@@ -31,7 +31,7 @@ when signed with the same key.
 
 ## Building the native APK
 
-Use Linux x86-64, a JDK (17 or newer), Rust stable, Android SDK Platform 35,
+Use Linux x86-64, curl, unzip, sha256sum, a JDK (17 or newer), Rust stable, Android SDK Platform 35,
 Build Tools 35.0.0, NDK r27c, host libclang, GCC, Perl, Make, zip and binutils.
 Set ANDROID_HOME and ANDROID_NDK_HOME to the SDK and NDK roots. Set
 LIBCLANG_PATH to your host libclang library if bindgen cannot find it.
@@ -45,8 +45,20 @@ For an emulator use the x86_64-linux-android Rust target and ./build.sh x86_64.
 Passing both architectures builds a universal APK. Use a checkout that preserves
 the assets, locales and vendor symlinks. The build outputs
 android/build/native/Aeri-Native.apk and generates android/build/debug.jks
-if absent. Keep the key private for upgrades. The native build has its own Cargo
-manifest and lockfile, leaving the desktop dependency set intact.
+if absent. Keep the key private for upgrades. The first build downloads pinned
+AndroidX libraries from Google Maven for asynchronous WebView startup.
+The native build has its own Cargo manifest and lockfile, leaving the
+desktop dependency set intact.
+
+To check record encryption and allowed navigation on a development machine,
+run these commands from `android/native`:
+
+    platform="$ANDROID_HOME/platforms/android-35/android.jar"
+    javac -cp "$platform" -d ../build/checks AndroidVault.java WebOrigins.java checks/StorageAndNavigation.java
+    java -cp "../build/checks:$platform" app.aerimusic.android.StorageAndNavigation
+
+This uses a temporary JVM key. Verify Keystore access, upgrades, and sign-out
+on a phone as well.
 
 ## Platform differences
 
@@ -55,8 +67,9 @@ manifest and lockfile, leaving the desktop dependency set intact.
   layout in landscape.
 - Android system WebView is used for interactive account sign-in and lyrics
   verification. Streaming uses the Rust player. Google may decline embedded
-  sign-in. Account cookies use the repository's file fallback in private
-  app storage. Android backups are disabled. Signing out clears WebView cookies.
+  sign-in. WebView runs in a private process and clears browsing data on entry
+  and exit. Android Keystore protects saved session records. On upgrade the app
+  migrates existing vault records before opening accounts. Android backups are disabled.
 - Imports use the system document picker. Exports and downloads use the app's
   external Documents and Music directories. Back up files before uninstalling.
 - Desktop tray, global shortcuts, separate floating windows, computer audio

@@ -6,13 +6,16 @@ PLATFORM=${PLATFORM:-$ANDROID_HOME/platforms/android-35/android.jar}
 NDK=${NDK:-$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64}
 out=$(pwd)/../build/native
 mkdir -p "$out"/{res/drawable-nodpi,classes,gen}
+cp -R res/. "$out/res/"
 cp ../../assets/icon/icon.png "$out/res/drawable-nodpi"
 "$BT/aapt2" compile --dir "$out/res" -o "$out/res.zip"
 "$BT/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --java "$out/gen" -o "$out/base.apk" "$out/res.zip"
 compiler=(javac -source 8 -target 8)
 if [[ -n ${ECJ:-} ]]; then compiler=(java -jar "$ECJ" -1.8); fi
-"${compiler[@]}" -encoding UTF-8 -classpath "$PLATFORM" -d "$out/classes" *.java "$out/gen/app/aerimusic/android/R.java"
-"$BT/d8" --min-api 26 --lib "$PLATFORM" --output "$out" "$out"/classes/app/aerimusic/android/*.class
+deps="$out/deps"
+bash webview-deps.sh "$deps"
+"${compiler[@]}" -encoding UTF-8 -classpath "$PLATFORM:$deps/webkit.jar:$deps/annotation.jar" -d "$out/classes" *.java "$out/gen/app/aerimusic/android/R.java"
+"$BT/d8" --min-api 26 --lib "$PLATFORM" --output "$out" "$out"/classes/app/aerimusic/android/*.class "$deps/webkit.jar" "$deps/core.jar"
 if [[ ${1:-} == java ]]; then exit 0; fi
 target=${CARGO_TARGET_DIR:-"$PWD/target"}
 cd "$out"

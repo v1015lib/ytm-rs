@@ -1,0 +1,11 @@
+<resources>
+    <string name="untrusted_page">El enlace lleva a un sitio no permitido. Cierra la ventana o vuelve a intentarlo.</string>
+    <string name="vault_failed">Android no pudo proteger o leer tu sesión guardada. Desbloquea el teléfono y reinicia Aeri.</string>
+    <string name="close">Cerrar</string>
+    <string name="retry">Reintentar</string>
+    <string name="starting">Iniciando Android System WebView…</string>
+    <string name="open_failed">No se pudo abrir la ventana.</string>
+    <string name="timeout">La página tardó demasiado en cargar. Comprueba tu conexión y toca Reintentar.</string>
+    <string name="expired">La ventana se cerró por tiempo de espera. Vuelve a intentarlo.</string>
+    <string name="renderer_stopped">La ventana de inicio de sesión dejó de responder. Actualiza Android System WebView y vuelve a intentarlo.</string>
+</resources>
