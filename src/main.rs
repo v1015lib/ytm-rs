@@ -100,10 +100,20 @@ mod android;
 use android::{login, tray, turnstile};
 
 #[cfg(target_os = "android")]
+static ANDROID_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
+    // ARM translation can hide the environment set by Java. Keep the activity's
+    // private files directory available to workers even after the activity closes.
+    let Some(dir) = app.internal_data_path() else {
+        log::error!("Android private storage unavailable");
+        return;
+    };
+    let dir = ANDROID_DATA_DIR.get_or_init(|| dir);
     *android::ACTIVITY.lock().unwrap() = Some(app.clone());
-    if let Err(error) = vault::migrate_android(&data_dir()) {
+    if let Err(error) = vault::migrate_android(dir) {
         log::warn!("Credential migration incomplete: {error}");
     }
     if let Err(e) = run(Some(app)) {
@@ -693,6 +703,10 @@ fn settle_window_system() {
 }
 
 pub fn data_dir() -> std::path::PathBuf {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = ANDROID_DATA_DIR.get() {
+        return dir.clone();
+    }
     if let Some(d) = std::env::var_os("YTM_DATA_DIR") {
         return d.into();
     }
