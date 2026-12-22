@@ -29,6 +29,10 @@ public final class StorageAndNavigation {
             if (!host.equals(WebOrigins.trustedHost("youtube", "https://" + host + "/")))
                 throw new AssertionError("Expected Google sign-in redirect host: " + host);
         }
+        if (!WebActivity.hasGoogleSessionCookie("PREF=one; SAPISID=session; SID=other"))
+            throw new AssertionError("Expected completed Google session");
+        if (WebActivity.hasGoogleSessionCookie("PREF=one; SAPISID_HINT=session"))
+            throw new AssertionError("Accepted a similarly named cookie");
         for (String url : new String[]{"http://accounts.google.com", "https://example.org",
                 "https://accounts.google.com:8080/", "file:///tmp/example", "https://open.spotify.com/",
                 "https://youtube.com.evil.org/", "https://evil.youtube.com/"}) {

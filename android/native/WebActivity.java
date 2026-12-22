@@ -115,9 +115,29 @@ public final class WebActivity extends Activity {
         blocked = true;
         page.setVisibility(View.INVISIBLE);
         page.stopLoading();
+        if ("youtube".equals(operation)) {
+            String cookies = youtubeSessionCookies();
+            if (cookies != null) {
+                complete(cookies);
+                return;
+            }
+        }
         String host = WebOrigins.displayHost(url);
         domain.setText(host == null ? "" : host);
         failed(host == null ? getText(R.string.untrusted_page) : getString(R.string.untrusted_page, host));
+    }
+
+    private String youtubeSessionCookies() {
+        String cookies = CookieManager.getInstance().getCookie("https://music.youtube.com/");
+        return hasGoogleSessionCookie(cookies) ? cookies : null;
+    }
+
+    static boolean hasGoogleSessionCookie(String cookies) {
+        if (cookies == null) return false;
+        for (String part : cookies.split(";")) {
+            if (part.trim().startsWith("SAPISID=")) return true;
+        }
+        return false;
     }
 
     private boolean loading(String url) {
@@ -233,11 +253,14 @@ public final class WebActivity extends Activity {
                     }, 500);
                 } else if (!lyrics && url.startsWith(home)) {
                     String cookies = CookieManager.getInstance().getCookie(home);
-                    if (cookies == null) return;
-                    for (String part : cookies.split(";")) {
-                        if (part.trim().startsWith(google ? "SAPISID=" : "sp_dc=")) {
-                            complete(google ? cookies : part.trim().substring(6));
-                            return;
+                    if (google) {
+                        if (hasGoogleSessionCookie(cookies)) complete(cookies);
+                    } else if (cookies != null) {
+                        for (String part : cookies.split(";")) {
+                            if (part.trim().startsWith("sp_dc=")) {
+                                complete(part.trim().substring(6));
+                                return;
+                            }
                         }
                     }
                 }
