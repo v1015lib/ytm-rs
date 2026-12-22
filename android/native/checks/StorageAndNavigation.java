@@ -29,16 +29,26 @@ public final class StorageAndNavigation {
             if (!host.equals(WebOrigins.trustedHost("youtube", "https://" + host + "/")))
                 throw new AssertionError("Expected Google sign-in redirect host: " + host);
         }
-        if (!WebActivity.hasGoogleSessionCookie("PREF=one; SAPISID=session; SID=other"))
-            throw new AssertionError("Expected completed Google session");
-        if (WebActivity.hasGoogleSessionCookie("PREF=one; SAPISID_HINT=session"))
-            throw new AssertionError("Accepted a similarly named cookie");
+        for (String cookies : new String[]{"PREF=one; SAPISID=session; SID=other",
+                "__Secure-1PAPISID=session", "SAPISID= ; __Secure-1PAPISID=abc=="}) {
+            if (!WebOrigins.hasGoogleSessionCookie(cookies))
+                throw new AssertionError("Expected a first-party session candidate");
+        }
+        for (String cookies : new String[]{null, "", "SAPISID=", "SAPISID= ; __Secure-1PAPISID=",
+                "PREF=one; SAPISID_HINT=session", "__Secure-3PAPISID=session", "PREF=SAPISID=value"}) {
+            if (WebOrigins.hasGoogleSessionCookie(cookies))
+                throw new AssertionError("Unexpected session candidate");
+        }
         for (String url : new String[]{"http://accounts.google.com", "https://example.org",
                 "https://accounts.google.com:8080/", "file:///tmp/example", "https://open.spotify.com/",
-                "https://youtube.com.evil.org/", "https://evil.youtube.com/"}) {
+                "https://youtube.com.example.org/", "https://other.youtube.com/",
+                "https://example.org@accounts.google.com/", "about:blank", null}) {
             if (WebOrigins.trustedHost("youtube", url) != null)
                 throw new AssertionError("Unexpected navigation");
         }
-        System.out.println("Record round trips, record binding, and navigation passed.");
+        if (!"accounts.google.com".equals(WebOrigins.displayHost("https://ACCOUNTS.google.com/path?q=example#fragment"))
+                || WebOrigins.displayHost("about:blank") != null)
+            throw new AssertionError("Expected only the host in the warning");
+        System.out.println("Record round trips, record binding, navigation, and session checks passed.");
     }
 }

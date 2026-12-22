@@ -14,6 +14,7 @@ import org.json.*;
 
 // Only this private process opens WebView. The player keeps its own main looper.
 public final class WebActivity extends Activity {
+    private static final String YOUTUBE_HOME = "https://music.youtube.com/";
     static final int MAX_SECONDS = 300;
     private static final ExecutorService STARTUP = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -58,11 +59,14 @@ public final class WebActivity extends Activity {
             finish();
         }, MAX_SECONDS * 1000L);
         main.postDelayed(this::unavailable, 20000);
-        findViewById(R.id.panel).postOnAnimation(this::prepare);
+        findViewById(R.id.panel).postOnAnimation(() -> {
+            try { prepare(); }
+            catch (RuntimeException | LinkageError e) { unavailable(); }
+        });
     }
 
     private void prepare() {
-        if (isFinishing() || isDestroyed()) return;
+        if (startupFailed || isFinishing() || isDestroyed()) return;
         Executor executor = task -> STARTUP.execute(() -> {
             try { task.run(); }
             catch (RuntimeException | LinkageError e) { main.post(this::unavailable); }
@@ -112,37 +116,29 @@ public final class WebActivity extends Activity {
     }
 
     private void blockNavigation(String url) {
+        if (blocked || page == null || isFinishing()) return;
         blocked = true;
         page.setVisibility(View.INVISIBLE);
         page.stopLoading();
-        if ("youtube".equals(operation)) {
-            String cookies = youtubeSessionCookies();
-            if (cookies != null) {
-                complete(cookies);
-                return;
-            }
-        }
+        // A post-verification redirect can arrive after the session is ready.
+        // Keep the destination blocked and use only the fixed music origin.
+        if ("youtube".equals(operation) && finishYouTubeSignIn()) return;
         String host = WebOrigins.displayHost(url);
         domain.setText(host == null ? "" : host);
-        failed(host == null ? getText(R.string.untrusted_page) : getString(R.string.untrusted_page, host));
+        failed(getText(R.string.untrusted_page));
     }
 
-    private String youtubeSessionCookies() {
-        String cookies = CookieManager.getInstance().getCookie("https://music.youtube.com/");
-        return hasGoogleSessionCookie(cookies) ? cookies : null;
-    }
-
-    static boolean hasGoogleSessionCookie(String cookies) {
-        if (cookies == null) return false;
-        for (String part : cookies.split(";")) {
-            if (part.trim().startsWith("SAPISID=")) return true;
-        }
-        return false;
+    private boolean finishYouTubeSignIn() {
+        String cookies = CookieManager.getInstance().getCookie(YOUTUBE_HOME);
+        if (!WebOrigins.hasGoogleSessionCookie(cookies)) return false;
+        complete(cookies);
+        return true;
     }
 
     private boolean loading(String url) {
         String host = WebOrigins.trustedHost(operation, url);
-        if (host == null || blocked) {
+        if (blocked) return false;
+        if (host == null) {
             blockNavigation(url);
             return false;
         }
@@ -187,7 +183,7 @@ public final class WebActivity extends Activity {
 
     private void openPage(String op) {
         boolean google = op.equals("youtube"), lyrics = op.equals("lyrics");
-        String home = google ? "https://music.youtube.com/" : "https://open.spotify.com/";
+        String home = google ? YOUTUBE_HOME : "https://open.spotify.com/";
         String challenge = "https://lyrics.api.dacubeking.com/challenge";
         WebView view = new WebView(this);
         page = view;
@@ -216,7 +212,7 @@ public final class WebActivity extends Activity {
         }
         view.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
-                loading(url);
+                if (v == page && !isFinishing()) loading(url);
             }
             @Override public void onPageCommitVisible(WebView v, String url) {
                 if (!url.equals(v.getUrl())) return;
@@ -232,6 +228,7 @@ public final class WebActivity extends Activity {
                 return true;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                if (blocked || v != page || isFinishing()) return true;
                 if (!req.isForMainFrame()) return !"https".equals(req.getUrl().getScheme());
                 if (WebOrigins.trustedHost(operation, req.getUrl().toString()) != null) return false;
                 blockNavigation(req.getUrl().toString());
@@ -251,11 +248,11 @@ public final class WebActivity extends Activity {
                             });
                         }
                     }, 500);
-                } else if (!lyrics && url.startsWith(home)) {
+                } else if (google && url.startsWith(home)) {
+                    finishYouTubeSignIn();
+                } else if (!google && !lyrics && url.startsWith(home)) {
                     String cookies = CookieManager.getInstance().getCookie(home);
-                    if (google) {
-                        if (hasGoogleSessionCookie(cookies)) complete(cookies);
-                    } else if (cookies != null) {
+                    if (cookies != null) {
                         for (String part : cookies.split(";")) {
                             if (part.trim().startsWith("sp_dc=")) {
                                 complete(part.trim().substring(6));

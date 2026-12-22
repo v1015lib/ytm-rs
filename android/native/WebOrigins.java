@@ -7,6 +7,18 @@ import java.util.Locale;
 final class WebOrigins {
     private WebOrigins() {}
 
+    // Match Session::has_auth_cookie in src/webmusic.rs. Rust still checks the
+    // candidate with YouTube before treating the account as signed in.
+    static boolean hasGoogleSessionCookie(String cookies) {
+        if (cookies == null) return false;
+        for (String part : cookies.split(";")) {
+            String cookie = part.trim();
+            if ((cookie.startsWith("SAPISID=") || cookie.startsWith("__Secure-1PAPISID="))
+                    && cookie.length() > cookie.indexOf('=') + 1) return true;
+        }
+        return false;
+    }
+
     // The address bar and the navigation check must use the same parser.
     static String trustedHost(String operation, String url) {
         if (url == null) return null;

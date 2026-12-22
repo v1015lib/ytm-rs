@@ -45,20 +45,66 @@ For an emulator use the x86_64-linux-android Rust target and ./build.sh x86_64.
 Passing both architectures builds a universal APK. Use a checkout that preserves
 the assets, locales and vendor symlinks. The build outputs
 android/build/native/Aeri-Native.apk and generates android/build/debug.jks
-if absent. Keep the key private for upgrades. The first build downloads pinned
-AndroidX libraries from Google Maven for asynchronous WebView startup.
+if absent. This is a development signature. Keep the key private for upgrades.
+The first build downloads AndroidX WebKit for asynchronous WebView startup,
+Core for runtime support and Annotation for compilation. `webview-deps.sh`
+checks the SHA-256 of each Google Maven artifact, including cached copies.
 The native build has its own Cargo manifest and lockfile, leaving the
 desktop dependency set intact.
 
-To check record encryption and allowed navigation on a development machine,
-run these commands from `android/native`:
+## Checking Android sign-in
+
+Run these commands from `android/native` with a JDK and SDK Platform 35.
+They work before building the app and use synthetic data.
 
     platform="$ANDROID_HOME/platforms/android-35/android.jar"
-    javac -cp "$platform" -d ../build/checks AndroidVault.java WebOrigins.java checks/StorageAndNavigation.java
+    mkdir -p ../build/checks
+    javac -encoding UTF-8 -cp "$platform" -d ../build/checks \
+        AndroidVault.java WebOrigins.java checks/StorageAndNavigation.java
     java -cp "../build/checks:$platform" app.aerimusic.android.StorageAndNavigation
 
-This uses a temporary JVM key. Verify Keystore access, upgrades, and sign-out
-on a phone as well.
+The JVM checks cover encryption round trips with a temporary key, record binding,
+allowed and rejected destinations, hostname display and session cookie selection.
+To compile the Android activity and resources as well, run `./package.sh java`
+with the build environment above. Neither check runs WebView or Android Keystore.
+
+### What happens after verification
+
+Starting WebView on the player's UI thread could leave the phone unresponsive
+before the form appeared. `AeriActivity` now launches a non-exported
+`WebActivity` in the app's `:web` process. It has its own UI thread and shares
+the app's UID. The window has a five-minute limit. Closing it cancels the request.
+
+`WebOrigins` checks top-level navigation against exact HTTPS hosts for each
+operation. Google can redirect after two-step verification when YouTube already
+has a session. Previously a blocked redirect could show an error until the user
+tapped **Try again**. The destination stays blocked. Both the normal return
+and this fallback read cookies only for `https://music.youtube.com/`. A nonempty
+`SAPISID` or `__Secure-1PAPISID` lets the app submit a candidate to
+`session_from_cookie` in `src/ytmapi.rs`. The backend checks the session with
+YouTube before reporting success. If no candidate exists on a blocked redirect,
+the window shows a warning and the hostname when available.
+
+`AndroidVault` uses AES-256-GCM with an Android Keystore key and binds each
+record to its file name. At startup, `src/vault.rs` migrates legacy records
+and marks completion only after processing the directory. An interrupted
+migration can resume on the next launch. The manifest and extraction rules
+exclude app data from backups and device transfers.
+
+### On a phone
+
+1. Start signed out. Open Google sign-in, close it before entering anything,
+   and reopen it. Check that the player stays responsive.
+2. Complete the account's required verification. Confirm that the window closes
+   without a retry and the correct library loads. Restart and check the account.
+3. Sign out, restart and confirm that the previous account stays signed out.
+4. To check migration, install over a signed-in older preview with the same
+   signing key. Restart twice and check the library. A clean install cannot
+   exercise migration.
+
+For a network error, record the operation name, timing and whether it repeats.
+Omit account details, URLs and cookie values. Follow [the security policy](../SECURITY.md)
+for suspected vulnerabilities.
 
 ## Platform differences
 
