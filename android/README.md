@@ -17,6 +17,8 @@ Swipe up over a song to scroll. Tap a row to play or tap the menu at the
 right for song actions. When the current playlist or queue permits sorting by
 hand, drag the three lines on the left. To reorder your own playlist, wait
 for loading to finish and use the custom order with search and selection off.
+On a phone, Home's square cards fit two across and their shelves move with a
+horizontal swipe; the desktop arrow controls are hidden to leave room for titles.
 The Android build enables Rust compiler optimizations for the application,
 egui rendering, audio playback and the AAC, MP3 and FLAC decoders.
 

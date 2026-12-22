@@ -2819,6 +2819,10 @@ pub struct HeaderButton<'a> {
     pub enabled: bool,
 }
 
+fn shelf_header_shows_arrows(width: f32, android: bool) -> bool {
+    !android || width >= 540.0
+}
+
 impl<'a> HeaderButton<'a> {
     pub fn new(label: &'a str) -> Self {
         Self { label, glyph: None, hint: None, enabled: true }
@@ -2832,7 +2836,10 @@ pub fn shelf_header_buttons(ui: &mut Ui, title: &str, strap: Option<&str>, strap
     let mut res = (false, false);
     let mut clicked = None;
     let look = &crate::preset::active().app;
-    ui.add_space(26.0);
+    let show_arrows = shelf_header_shows_arrows(ui.available_width(), cfg!(target_os = "android"));
+    let arrows = arrows.filter(|_| show_arrows);
+    let compact = cfg!(target_os = "android") && !show_arrows;
+    ui.add_space(if compact { 16.0 } else { 26.0 });
     ui.horizontal(|ui| {
         if let Some(url) = strap_thumb {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
@@ -2845,7 +2852,8 @@ pub fn shelf_header_buttons(ui: &mut Ui, title: &str, strap: Option<&str>, strap
         let icons = 2 * usize::from(arrows.is_some()) + usize::from(hide.is_some());
         let mut room = icons as f32 * (34.0 + ui.spacing().item_spacing.x);
         room += buttons.iter().map(|b| pill_width(ui, b.label, b.glyph) + ui.spacing().item_spacing.x).sum::<f32>();
-        let heading = egui::RichText::new(title).font(theme::weighted(look.heading_weight, look.heading_px)).extra_letter_spacing(look.heading_tracking_em * look.heading_px).color(theme::text());
+        let heading_px = if compact { look.heading_px.min(26.0) } else { look.heading_px };
+        let heading = egui::RichText::new(title).font(theme::weighted(look.heading_weight, heading_px)).extra_letter_spacing(look.heading_tracking_em * heading_px).color(theme::text());
         let icon_only = buttons.iter().any(|b| b.glyph.is_some())
             && egui::WidgetText::from(heading.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x > ui.available_width() - room;
         if icon_only {
@@ -2900,7 +2908,7 @@ pub fn shelf_header_buttons(ui: &mut Ui, title: &str, strap: Option<&str>, strap
             });
         }
     });
-    ui.add_space(12.0);
+    ui.add_space(if compact { 8.0 } else { 12.0 });
     (res, clicked)
 }
 
@@ -4106,9 +4114,16 @@ mod go_to_album_tests {
 
 #[cfg(test)]
 mod shelf_header_tests {
-    use super::{HeaderButton, shelf_header_buttons};
+    use super::{HeaderButton, shelf_header_buttons, shelf_header_shows_arrows};
     use crate::theme::icon;
     use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+
+    #[test]
+    fn narrow_android_shelves_leave_the_heading_room_and_use_swipe() {
+        assert!(!shelf_header_shows_arrows(348.0, true));
+        assert!(shelf_header_shows_arrows(600.0, true));
+        assert!(shelf_header_shows_arrows(348.0, false));
+    }
 
     /// `buttons` in the heading of a page `width` wide: which was clicked,
     /// where each is, and where the cards start.

@@ -778,11 +778,29 @@ fn card_width(c: &Card, widescreen: bool) -> f32 {
     if widescreen && matches!(&c.target, Target::Song(t) if t.has_video()) { CARD_WIDE } else { CARD }
 }
 
+fn responsive_square_card_width(available: f32, android: bool) -> f32 {
+    if android && available < 540.0 {
+        ((available - 18.0) / 2.0).clamp(128.0, CARD)
+    } else {
+        CARD
+    }
+}
+
+fn home_card_width(ui: &Ui, c: &Card, widescreen: bool) -> f32 {
+    let width = card_width(c, widescreen);
+    if width == CARD {
+        responsive_square_card_width(ui.available_width(), cfg!(target_os = "android"))
+    } else {
+        width
+    }
+}
+
 fn draw_card_row(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>, g: Option<f64>, row: &[(usize, &Card, f32)]) {
     ui.spacing_mut().item_spacing.x = 18.0;
     for &(i, c, w) in row {
         let is_liked = matches!(&c.target, Target::Song(t) if liked.contains(&t.id));
-        arrive::item(ui, g, 1 + i, 16.0, |ui| card_sized(ui, c, vec2(w, CARD), w > CARD, is_liked, None, acts));
+        let height = if w > CARD { CARD } else { w };
+        arrive::item(ui, g, 1 + i, 16.0, |ui| card_sized(ui, c, vec2(w, height), w > CARD, is_liked, None, acts));
     }
 }
 
@@ -799,7 +817,7 @@ fn cards_shelf_buttons(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Acti
     let g = arrive::group(ui, id);
     let ((l, r), clicked) = arrive::item(ui, g, 0, 10.0, |ui| widgets::shelf_header_buttons(ui, title, strap, thumb, Some(shelf_arrows(ui, id, false)), buttons, hide));
     let nudge = r as i32 - l as i32;
-    let row: Vec<(usize, &Card, f32)> = cards.iter().enumerate().map(|(i, &c)| (i, c, card_width(c, widescreen))).collect();
+    let row: Vec<(usize, &Card, f32)> = cards.iter().enumerate().map(|(i, &c)| (i, c, home_card_width(ui, c, widescreen))).collect();
     let widths: Vec<f32> = row.iter().map(|(_, _, w)| *w).collect();
     h_scroll_widths(ui, id, nudge, &widths, 18.0, |ui| draw_card_row(ui, liked, acts, g, &row));
     clicked
@@ -821,6 +839,12 @@ fn speed_dial_shelf(ui: &mut Ui, liked: &HashSet<String>, acts: &mut Vec<Action>
         acts.push(Action::Go(Page::Library(LibTab::History)));
     }
     let nudge = r as i32 - l as i32;
+    if cfg!(target_os = "android") && ui.available_width() < 540.0 {
+        let row: Vec<(usize, &Card, f32)> = cards.iter().enumerate().map(|(i, &c)| (i, c, home_card_width(ui, c, widescreen))).collect();
+        let widths: Vec<f32> = row.iter().map(|(_, _, width)| *width).collect();
+        h_scroll_widths(ui, id, nudge, &widths, 18.0, |ui| draw_card_row(ui, liked, acts, g, &row));
+        return;
+    }
     if !speed_dial_wide(cards, widescreen) {
         let rows = speed_dial_rows(cards.len(), widgets::shelf_visible(ui.available_width(), CARD, 18.0));
         h_scroll(ui, id, nudge, cards.len().div_ceil(rows), CARD, 18.0, |ui| {
@@ -6676,7 +6700,7 @@ mod eq_preset_tests {
 
 #[cfg(test)]
 mod speed_dial_tests {
-    use super::{CARD, CARD_WIDE, Card, Target, Track, same_home_section, speed_dial_columns, speed_dial_rows, speed_dial_two_rows, speed_dial_wide};
+    use super::{CARD, CARD_WIDE, Card, Target, Track, responsive_square_card_width, same_home_section, speed_dial_columns, speed_dial_rows, speed_dial_two_rows, speed_dial_wide};
 
     fn item(video: bool) -> Card {
         Card { title: String::new(), subtitle: String::new(), thumbs: Vec::new(), target: Target::Song(Track { video, ..Default::default() }), round: false, links: Vec::new(), album: None }
@@ -6684,6 +6708,15 @@ mod speed_dial_tests {
 
     fn shelf_width(columns: usize) -> f32 {
         columns as f32 * (CARD + 18.0) - 18.0
+    }
+
+    #[test]
+    fn phone_home_cards_fit_two_across_without_shrinking_desktop_cards() {
+        let width = responsive_square_card_width(348.0, true);
+        assert!((width - 165.0).abs() < 0.1);
+        assert_eq!(super::super::widgets::shelf_visible(348.0, width, 18.0), 2);
+        assert_eq!(responsive_square_card_width(348.0, false), CARD);
+        assert_eq!(responsive_square_card_width(600.0, true), CARD);
     }
 
     /// Two rows while their columns reach the page's edge, so the shelf pages by as many
