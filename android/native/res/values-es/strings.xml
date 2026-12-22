@@ -1,5 +1,5 @@
 <resources>
-    <string name="untrusted_page">El enlace lleva a un sitio no permitido. Cierra la ventana o vuelve a intentarlo.</string>
+    <string name="untrusted_page">El enlace a %1$s lleva a un sitio no permitido. Cierra la ventana o vuelve a intentarlo.</string>
     <string name="vault_failed">Android no pudo proteger o leer tu sesión guardada. Desbloquea el teléfono y reinicia Aeri.</string>
     <string name="close">Cerrar</string>
     <string name="retry">Reintentar</string>

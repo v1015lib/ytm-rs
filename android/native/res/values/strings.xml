@@ -1,5 +1,5 @@
 <resources>
-    <string name="untrusted_page">This link is outside the allowed sites. Close the window or try again.</string>
+    <string name="untrusted_page">This link to %1$s is outside the allowed sites. Close the window or try again.</string>
     <string name="vault_failed">Android could not protect or read your saved session. Unlock your phone and restart Aeri.</string>
     <string name="close">Close</string>
     <string name="retry">Try again</string>

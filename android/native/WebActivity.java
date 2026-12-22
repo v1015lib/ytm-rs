@@ -111,18 +111,19 @@ public final class WebActivity extends Activity {
         if (loading(startUrl)) page.loadUrl(startUrl);
     }
 
-    private void blockNavigation() {
+    private void blockNavigation(String url) {
         blocked = true;
         page.setVisibility(View.INVISIBLE);
         page.stopLoading();
-        domain.setText("");
-        failed(getText(R.string.untrusted_page));
+        String host = WebOrigins.displayHost(url);
+        domain.setText(host == null ? "" : host);
+        failed(host == null ? getText(R.string.untrusted_page) : getString(R.string.untrusted_page, host));
     }
 
     private boolean loading(String url) {
         String host = WebOrigins.trustedHost(operation, url);
         if (host == null || blocked) {
-            blockNavigation();
+            blockNavigation(url);
             return false;
         }
         domain.setText(host);
@@ -213,7 +214,7 @@ public final class WebActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 if (!req.isForMainFrame()) return !"https".equals(req.getUrl().getScheme());
                 if (WebOrigins.trustedHost(operation, req.getUrl().toString()) != null) return false;
-                blockNavigation();
+                blockNavigation(req.getUrl().toString());
                 return true;
             }
             @Override public void onPageFinished(WebView v, String url) {

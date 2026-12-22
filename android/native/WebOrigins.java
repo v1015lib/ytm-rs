@@ -2,6 +2,7 @@ package app.aerimusic.android;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Locale;
 
 final class WebOrigins {
     private WebOrigins() {}
@@ -15,6 +16,7 @@ final class WebOrigins {
                     || (uri.getPort() != -1 && uri.getPort() != 443)) return null;
             String host = uri.getHost();
             if (host == null) return null;
+            host = host.toLowerCase(Locale.ROOT);
             switch (operation) {
                 case "youtube":
                     switch (host) {
@@ -22,6 +24,9 @@ final class WebOrigins {
                         case "accounts.youtube.com":
                         case "consent.google.com":
                         case "consent.youtube.com":
+                        case "myaccount.google.com":
+                        case "youtube.com":
+                        case "m.youtube.com":
                         case "www.youtube.com":
                         case "music.youtube.com":
                             return host;
@@ -35,6 +40,16 @@ final class WebOrigins {
                 default:
                     return null;
             }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+    }
+
+    static String displayHost(String url) {
+        if (url == null) return null;
+        try {
+            String host = new URI(url).getHost();
+            return host == null ? null : host.toLowerCase(Locale.ROOT);
         } catch (URISyntaxException e) {
             return null;
         }

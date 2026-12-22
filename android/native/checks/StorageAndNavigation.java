@@ -25,8 +25,13 @@ public final class StorageAndNavigation {
         }
         if (!"accounts.google.com".equals(WebOrigins.trustedHost("youtube", "https://accounts.google.com/")))
             throw new AssertionError("Expected sign-in host");
+        for (String host : new String[]{"youtube.com", "m.youtube.com", "music.youtube.com", "myaccount.google.com"}) {
+            if (!host.equals(WebOrigins.trustedHost("youtube", "https://" + host + "/")))
+                throw new AssertionError("Expected Google sign-in redirect host: " + host);
+        }
         for (String url : new String[]{"http://accounts.google.com", "https://example.org",
-                "https://accounts.google.com:8080/", "file:///tmp/example", "https://open.spotify.com/"}) {
+                "https://accounts.google.com:8080/", "file:///tmp/example", "https://open.spotify.com/",
+                "https://youtube.com.evil.org/", "https://evil.youtube.com/"}) {
             if (WebOrigins.trustedHost("youtube", url) != null)
                 throw new AssertionError("Unexpected navigation");
         }
